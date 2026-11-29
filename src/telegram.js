@@ -267,9 +267,19 @@ async function saveCookie(env, chatId, msgId, text) {
     await env.KV.put('claude:key', key);
     await env.KV.put('claude:last', JSON.stringify(data));
     await env.KV.delete('claude:err');
+    await env.KV.delete('claude:gherr');
     await env.KV.delete('alert:cookie');
+    await maybeDispatch(env, true).catch(() => {});
     return editOrSend(env, chatId, wid, '✅ <b>Đã lưu cookie, đọc usage thành công!</b>\n\n' + statusText(buildPayload(data, null)), MAIN_KB);
   } catch (e) {
+    if (e.code === 'blocked' || e.code === 'http') {
+      // Máy chủ bot bị claude.ai chặn kiểm tra → vẫn lưu, nhờ GitHub kiểm tra
+      await env.KV.put('claude:key', key);
+      await env.KV.delete('alert:cookie');
+      await maybeDispatch(env, true).catch(() => {});
+      return editOrSend(env, chatId, wid,
+        '💾 <b>Đã lưu cookie.</b>\nMáy chủ của bot đang bị claude.ai chặn kiểm tra, nên GitHub sẽ kiểm tra giúp trong ~1 phút.\nGõ /status sau 1–2 phút: nếu vẫn báo cookie hết hạn thì cookie chưa đúng.', MAIN_KB);
+    }
     return editOrSend(env, chatId, wid, `❌ Cookie không dùng được: <b>${esc(e.message)}</b>\n<i>Chưa lưu. Hãy lấy lại cookie mới.</i>\n\n` + COOKIE_HELP);
   }
 }

@@ -133,13 +133,24 @@ export function normalize(j) {
 }
 
 // Dữ liệu cho màn hình: dùng cache 2 phút, lỗi thì trả bản gần nhất + thông báo lỗi
-export async function getUsage(env, { force = false, maxAge = CACHE_MS } = {}) {
+export async function getUsage(env, opts = {}) {
+  const r = await getUsageRaw(env, opts);
+  // GitHub (nguồn chính) báo cookie hết hạn sau lần đọc tốt gần nhất → hiện "COOKIE HẾT HẠN"
+  const gh = await env.KV.get('claude:gherr', 'json');
+  if (gh && gh.code === 'cookie' && (!r.data || r.data.at < gh.at) && (!r.error || r.error.code !== 'cookie')) {
+    return { data: r.data, error: gh };
+  }
+  return r;
+}
+
+async function getUsageRaw(env, { force = false, maxAge = CACHE_MS } = {}) {
   const last = await env.KV.get('claude:last', 'json');
   if (!force && last && Date.now() - last.at < maxAge) return { data: last, error: null };
   try {
     const data = await fetchUsage(env);
     await env.KV.put('claude:last', JSON.stringify(data));
     await env.KV.delete('claude:err');
+    await env.KV.delete('claude:gherr');
     return { data, error: null };
   } catch (e) {
     console.log('claude fetch failed', e.code, e.message);

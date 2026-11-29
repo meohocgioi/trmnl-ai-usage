@@ -1,6 +1,6 @@
 import { getUsage } from './claude.js';
 import { buildPayload, buildExt, claudeRow } from './view.js';
-import { handleIngest, getExternal, maybeDispatch, EXT } from './external.js';
+import { handleIngest, handleCollectConfig, getExternal, maybeDispatch, EXT } from './external.js';
 import { hhmm, stamp } from './util.js';
 import { handleTelegram, setupWebhook, getSettings } from './telegram.js';
 import { autoUpdate } from './updater.js';
@@ -55,6 +55,7 @@ export default {
     }
 
     if (p === '/ingest' && req.method === 'POST') return handleIngest(req, env);
+    if (p === '/collect-config') return handleCollectConfig(req, env);
 
     if (p === '/tg' && req.method === 'POST') return handleTelegram(req, env, ctx);
     if (p === '/setup') {

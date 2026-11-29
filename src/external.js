@@ -1,4 +1,5 @@
 import { normalize } from './claude.js';
+import { sendMsg, ownerId } from './telegram.js';
 // Số liệu ChatGPT + Gemini: do GitHub Actions (scripts/collect.mjs) lấy rồi gửi về /ingest.
 // Worker kích hoạt workflow đó mỗi 15 phút bằng GH_TOKEN.
 
@@ -7,7 +8,7 @@ export const EXT = ['chatgpt', 'gemini'];
 const EVERY_MS = 15 * 60000;
 const IDLE_EVERY_MS = 6 * 3600000; // chưa cài cookie nào → chỉ thử 6 giờ/lần (để nhận cookie mới thêm)
 
-async function ingestKey(env) {
+export async function ingestKey(env) {
   const d = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('ingest:' + (env.TELEGRAM_BOT_TOKEN || '')));
   return [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, '0')).join('');
 }
@@ -27,8 +28,22 @@ export async function handleIngest(req, env) {
       await env.KV.put('claude:last', JSON.stringify({ ...data, via: 'github' }));
       await env.KV.delete('claude:err');
     }
+    await env.KV.delete('claude:gherr');
+    await env.KV.delete('alert:cookie');
     saved.claude = 'ok';
-  } else if (body.claude) saved.claude = 'error:' + (body.claude.error?.code || '');
+  } else if (body.claude) {
+    const er = body.claude.error || {};
+    saved.claude = 'error:' + (er.code || '');
+    if (er.code === 'cookie') {
+      await env.KV.put('claude:gherr', JSON.stringify({ code: 'cookie', message: er.message || 'Cookie Claude hết hạn', at: Date.now() }), { expirationTtl: 30 * 86400 });
+      // Báo 1 lần qua Telegram
+      const owner = await ownerId(env);
+      if (owner && env.TELEGRAM_BOT_TOKEN && !(await env.KV.get('alert:cookie'))) {
+        await env.KV.put('alert:cookie', '1', { expirationTtl: 30 * 86400 });
+        await sendMsg(env, owner, '🔑 <b>Cookie Claude đã hết hạn</b> (hoặc bạn đã đăng xuất / Log out all devices).\nTRMNL đang hiện số liệu cũ.\n\nĐăng nhập lại claude.ai rồi gửi cookie mới: <code>/cookie sk-ant-...</code> — gõ /cookie để xem cách lấy.');
+      }
+    }
+  }
   for (const k of EXT) {
     const v = body[k];
     if (v == null) { await env.KV.delete('ext:' + k); saved[k] = 'none'; continue; }
@@ -41,6 +56,14 @@ export async function handleIngest(req, env) {
   }
   await env.KV.put('collect:lastIngest', JSON.stringify({ at: Date.now(), saved }));
   return new Response(JSON.stringify({ ok: true, saved }), { headers: { 'content-type': 'application/json' } });
+}
+
+// GitHub hỏi cookie Claude mà bạn gửi qua bot (/cookie) — chỉ trả khi đúng khoá
+export async function handleCollectConfig(req, env) {
+  if (req.headers.get('x-ingest-key') !== (await ingestKey(env))) return new Response('forbidden', { status: 403 });
+  return new Response(JSON.stringify({ claudeKey: (await env.KV.get('claude:key')) || null }), {
+    headers: { 'content-type': 'application/json', 'cache-control': 'no-store' },
+  });
 }
 
 export async function getExternal(env) {

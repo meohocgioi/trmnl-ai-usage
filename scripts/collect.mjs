@@ -58,7 +58,18 @@ async function chatgpt(raw) {
 }
 
 // ---------------- Claude (dự phòng khi Worker bị claude.ai chặn) ----------------
-async function claude(raw) {
+// Thử lần lượt: cookie gửi qua bot (/cookie) rồi cookie trong GitHub Secret
+async function claude(raws) {
+  let last = fail('cookie', 'Cookie Claude không hợp lệ');
+  for (const raw of raws) {
+    const r = await claudeOne(raw);
+    if (r.ok || r.error.code !== 'cookie') return r;
+    last = r;
+  }
+  return last;
+}
+
+async function claudeOne(raw) {
   const key = (String(raw).match(/sessionKey=([^;\s]+)/) || String(raw).match(/(sk-ant-[\w-]+)/) || [])[1];
   if (!key) return fail('cookie', 'Cookie Claude không hợp lệ');
   const h = { cookie: `sessionKey=${key}`, 'user-agent': UA, accept: 'application/json', 'accept-language': 'en-US,en;q=0.9', 'anthropic-client-platform': 'web_claude_ai', referer: 'https://claude.ai/settings/usage' };
@@ -150,9 +161,18 @@ async function main() {
     try { return await fn(raw); } catch (e) { return fail('http', String(e.message || e).slice(0, 200)); }
   }
 
+  const key = createHash('sha256').update('ingest:' + (process.env.TELEGRAM_BOT_TOKEN || '')).digest('hex');
+  // Cookie Claude gửi qua bot (lưu trên Worker) — không in ra log
+  let botKey = null;
+  try {
+    const c = await fetch(WORKER + '/collect-config', { headers: { 'x-ingest-key': key } });
+    if (c.ok) botKey = (await c.json()).claudeKey || null;
+  } catch {}
+  const claudeKeys = [...new Set([botKey, process.env.CLAUDE_SESSION_KEY].filter((x) => x && x.trim()))];
+
   const out = {
     at: Date.now(),
-    claude: await run('claude', claude, process.env.CLAUDE_SESSION_KEY),
+    claude: claudeKeys.length ? await claude(claudeKeys).catch((e) => fail('http', String(e.message || e).slice(0, 200))) : null,
     chatgpt: await run('chatgpt', chatgpt, process.env.CHATGPT_COOKIE),
     gemini: await run('gemini', gemini, process.env.GEMINI_COOKIE),
   };
@@ -164,7 +184,6 @@ async function main() {
     console.log(k + ':', v == null ? 'chưa cài' : v.ok ? `OK · phiên ${s.session?.pct ?? '?'}% · tuần ${s.week?.pct ?? '?'}%` : `LỖI ${v.error.code}: ${v.error.message}`);
   }
 
-  const key = createHash('sha256').update('ingest:' + (process.env.TELEGRAM_BOT_TOKEN || '')).digest('hex');
   const r = await fetch(WORKER + '/ingest', {
     method: 'POST',
     headers: { 'content-type': 'application/json', 'x-ingest-key': key },
