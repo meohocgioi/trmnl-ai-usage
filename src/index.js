@@ -36,7 +36,6 @@ export async function screenPayload(env, data, error, now = Date.now()) {
   if (!rows.length) rows.push(claudeRow(claude)); // phòng khi không còn dịch vụ nào
   // Chỉ Claude → màn hình chi tiết Claude; còn lại → màn hình gộp (kể cả chỉ có ChatGPT)
   const multi = !(rows.length === 1 && rows[0].key === 'claude');
-  if (!rows.some((r) => r.key === 'claude')) claude.reset = null; // ẩn dải Full reset khi không hiện Claude
   return { updated: hhmm(now), updated_full: stamp(now), multi, count: rows.length, rows, claude };
 }
 

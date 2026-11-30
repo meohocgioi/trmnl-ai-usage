@@ -1,5 +1,4 @@
-{% comment %} Màn hình gộp Claude + ChatGPT + Gemini (khi có từ 2 dịch vụ trở lên) {% endcomment %}
-{% assign fr = claude.reset %}
+{% comment %} Màn hình gộp: mỗi dịch vụ 1 hàng = Tên | Phiên 5 giờ | Tuần | Reset {% endcomment %}
 <div class="mu">
   <div class="cu-hd">
     <div class="cu-logo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M3.5 17a8.5 8.5 0 1 1 17 0"/><path d="M12 17l4.2-5.2"/></svg></div>
@@ -15,8 +14,6 @@
         <div class="n">{{ r.name }}</div>
         {% if r.plan != "" %}<div class="p">{{ r.plan }}</div>{% endif %}
         {% if r.error_code == "cookie" %}<div class="w">⚠ COOKIE</div>{% elsif r.stale %}<div class="w">⚠ CŨ {{ r.data_at | split: " " | first }}</div>{% endif %}
-        {% if r.key == "claude" and fr %}<div class="fr">♻ {{ fr.left }}/{{ fr.total }} · {{ fr.remaining_short }}</div>{% endif %}
-        {% if r.resets %}<div class="rc"><b>♻ {{ r.resets.left }}</b> lượt reset<span class="rcs">{% if r.resets.usable > 0 %}dùng ngay được{% elsif r.resets.left > 0 %}dùng khi chạm giới hạn{% endif %}</span></div>{% endif %}
       </div>
       {% if r.has_data %}
         {% assign pairs = "session,week" | split: "," %}
@@ -29,13 +26,20 @@
               {% if m.fill > 0 %}<div class="mu-fill{% if m.fill >= 99 %} f100{% endif %}" style="width:{{ m.fill }}%;"></div>{% endif %}
               {% if m.pace and m.idle != true %}<div class="mu-pace" style="left:{{ m.pace }}%;"></div>{% endif %}
             </div>
-            <div class="mu-rs">{% if m.idle %}Chưa bắt đầu{% elsif m.reset_at != "" %}Reset <b>{{ m.reset_at }}</b> · còn <span class="L">{{ m.reset_in }}</span><span class="S">{{ m.reset_in_short }}</span>{% endif %}</div>
+            <div class="mu-rs">{% if m.idle %}<span class="l1">Chưa bắt đầu</span>{% elsif m.reset_at != "" %}<span class="l1">Reset <b>{{ m.reset_at }}</b></span><span class="l2">còn <span class="L">{{ m.reset_in }}</span><span class="S">{{ m.reset_in_short }}</span></span>{% endif %}</div>
           </div>
           {% endif %}
         {% endfor %}
+        {% if r.resets %}{% assign x = r.resets %}
+        <div class="mu-m mu-r{% if x.urgent %} urgent{% endif %}">
+          <div class="mu-top"><span class="mu-lbl"><span class="lt">{{ x.label }}</span><span class="ls">Reset</span></span><span class="mu-pct">{{ x.big }}</span></div>
+          <div class="mu-dots">{% for d in x.dots %}<i{% if d %} class="on"{% endif %}></i>{% endfor %}</div>
+          <div class="mu-rs"><span class="l1">{{ x.n1 }}</span><span class="l2">{{ x.n2 }}</span><span class="sh">{{ x.short }}</span></div>
+        </div>
+        {% endif %}
       {% else %}
       <div class="mu-msg">
-        {% if r.error_code == "cookie" %}<div class="b">Cookie hết hạn</div><div class="s">Cập nhật cookie {{ r.name }} trong GitHub Secrets</div>
+        {% if r.error_code == "cookie" %}<div class="b">Cookie hết hạn</div><div class="s">{% if r.key == "claude" %}Gửi cookie mới bằng /cookie trong bot Telegram{% else %}Cập nhật cookie {{ r.name }} trong GitHub Secrets{% endif %}</div>
         {% elsif r.error_code == "nokey" %}<div class="b">Chưa có cookie</div><div class="s">Gửi /cookie trong bot Telegram</div>
         {% else %}<div class="b">Chưa đọc được</div><div class="s">{{ r.error }}</div>{% endif %}
       </div>
@@ -43,13 +47,4 @@
     </div>
     {% endfor %}
   </div>
-
-  {% if fr %}
-  <div class="mu-fr{% if fr.urgent %} urgent{% endif %}">
-    <div class="t">CLAUDE FULL RESET <i>{{ fr.left }}/{{ fr.total }} lượt</i></div>
-    <div class="big">còn {{ fr.remaining }}</div>
-    <div class="sp"></div>
-    <div class="e">{% if fr.urgent %}⚠ SẮP HẾT HẠN · {% endif %}Hết hạn <b>{{ fr.expires | split: " · " | first }}</b> {{ fr.expires | split: " · " | last }}</div>
-  </div>
-  {% endif %}
 </div>

@@ -81,7 +81,14 @@ export function buildExt(key, rec, now = Date.now()) {
   };
   if (!rec) return null; // chưa cài cookie
   if (rec.resetCredits) {
-    p.resets = { left: rec.resetCredits.available, usable: rec.resetCredits.usable, limited: !!rec.limitReached };
+    const left = rec.resetCredits.available || 0, usable = rec.resetCredits.usable || 0;
+    p.resets = {
+      label: 'Lượt reset', big: String(left), left, usable, urgent: false,
+      dots: left > 0 ? Array.from({ length: Math.min(left, 6) }, () => true) : [false],
+      n1: left <= 0 ? 'Hết lượt reset' : usable > 0 ? 'Dùng ngay được' : 'Dùng được khi',
+      n2: left > 0 && usable <= 0 ? 'chạm giới hạn' : '',
+      short: left <= 0 ? 'hết lượt' : usable > 0 ? 'dùng ngay được' : 'khi chạm giới hạn',
+    };
   }
   if (rec.error) { p.error = rec.error.message || ''; p.error_code = rec.error.code || 'http'; }
   if (rec.session || rec.week) {
@@ -100,9 +107,22 @@ export function buildExt(key, rec, now = Date.now()) {
 }
 
 // Một hàng gọn cho màn hình gộp nhiều dịch vụ
+// Ô "Reset" của Claude (Full reset) — cùng dạng với ô reset của ChatGPT
+function claudeResets(r) {
+  const base = { label: 'Full reset', urgent: false };
+  if (!r) return { ...base, big: '0', left: 0, dots: [false], n1: 'Không có lượt', n2: '', short: 'không có lượt' };
+  const big = `${r.left}/${r.total}`;
+  if (r.left <= 0) return { ...base, big, left: 0, dots: r.dots, n1: 'Đã dùng hết lượt', n2: r.expires_short ? `Hết kỳ ${r.expires_short}` : '', short: 'đã dùng hết' };
+  if (!r.usable) return { ...base, big, left: r.left, dots: r.dots, n1: 'Chưa dùng được', n2: `Hết hạn ${r.expires_short}`, short: `hạn ${r.expires_short}` };
+  return {
+    ...base, big, left: r.left, dots: r.dots, urgent: !!r.urgent,
+    n1: `Hết hạn ${r.expires_short}`, n2: `${r.urgent ? '⚠ ' : ''}còn ${r.remaining}`, short: `${r.urgent ? '⚠ ' : ''}còn ${r.remaining_short}`,
+  };
+}
+
 export function claudeRow(c) {
   return {
-    key: 'claude', name: 'Claude', plan: c.plan, has_data: c.has_data,
+    key: 'claude', name: 'Claude', plan: c.plan, has_data: c.has_data, resets: claudeResets(c.reset),
     session: c.session, week: c.week, error: c.error, error_code: c.error_code, stale: c.stale, data_at: c.data_at,
   };
 }
