@@ -51,6 +51,10 @@ export async function handleIngest(req, env) {
     // Lỗi → giữ số liệu tốt gần nhất, kèm lỗi
     const rec = v.ok ? { ...v, at: body.at || Date.now() } : { ...(prev.ok || prev.data ? prev : {}), error: v.error, errorAt: Date.now() };
     if (v.ok) delete rec.error;
+    // ChatGPT chỉ báo số lượt reset còn lại → nhớ số cao nhất từng thấy để làm "tổng" (3/3, 2/3…)
+    if (v.ok && v.resetCredits) {
+      rec.resetCredits = { ...v.resetCredits, max: Math.max(prev.resetCredits?.max || 0, v.resetCredits.available || 0) };
+    }
     await env.KV.put('ext:' + k, JSON.stringify(rec));
     saved[k] = v.ok ? 'ok' : 'error';
   }

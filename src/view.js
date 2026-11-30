@@ -82,9 +82,10 @@ export function buildExt(key, rec, now = Date.now()) {
   if (!rec) return null; // chưa cài cookie
   if (rec.resetCredits) {
     const left = rec.resetCredits.available || 0, usable = rec.resetCredits.usable || 0;
+    const total = Math.max(rec.resetCredits.max || 0, left, 1); // tổng = số cao nhất plugin từng thấy
     p.resets = {
-      label: 'Lượt reset', big: String(left), left, usable, urgent: false,
-      dots: left > 0 ? Array.from({ length: Math.min(left, 6) }, () => true) : [false],
+      label: 'Lượt reset', big: `${left}/${total}`, left, total, usable, urgent: false,
+      dots: Array.from({ length: Math.min(total, 6) }, (_, i) => i < left),
       n1: left <= 0 ? 'Hết lượt reset' : usable > 0 ? 'Dùng ngay được' : 'Dùng được khi',
       n2: left > 0 && usable <= 0 ? 'chạm giới hạn' : '',
       short: left <= 0 ? 'hết lượt' : usable > 0 ? 'dùng ngay được' : 'khi chạm giới hạn',
