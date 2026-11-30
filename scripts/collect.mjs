@@ -52,6 +52,10 @@ async function chatgpt(raw) {
     ok: true,
     plan: j.plan_type || sess.account?.planType || null,
     limitReached: !!rl.limit_reached,
+    // Lượt reset giới hạn (nút "Reset" trong ChatGPT/Codex): còn bao nhiêu, bao nhiêu dùng được ngay
+    resetCredits: j.rate_limit_reset_credits
+      ? { available: j.rate_limit_reset_credits.available_count ?? 0, usable: j.rate_limit_reset_credits.applicable_available_count ?? 0 }
+      : null,
     session: win(rl.primary_window),
     week: win(rl.secondary_window),
   };

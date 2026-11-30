@@ -16,6 +16,7 @@
         {% if r.plan != "" %}<div class="p">{{ r.plan }}</div>{% endif %}
         {% if r.error_code == "cookie" %}<div class="w">⚠ COOKIE</div>{% elsif r.stale %}<div class="w">⚠ CŨ {{ r.data_at | split: " " | first }}</div>{% endif %}
         {% if r.key == "claude" and fr %}<div class="fr">♻ {{ fr.left }}/{{ fr.total }} · {{ fr.remaining_short }}</div>{% endif %}
+        {% if r.resets %}<div class="rc"><b>♻ {{ r.resets.left }}</b> lượt reset<span class="rcs">{% if r.resets.usable > 0 %}dùng ngay được{% elsif r.resets.left > 0 %}dùng khi chạm giới hạn{% endif %}</span></div>{% endif %}
       </div>
       {% if r.has_data %}
         {% assign pairs = "session,week" | split: "," %}

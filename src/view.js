@@ -80,6 +80,9 @@ export function buildExt(key, rec, now = Date.now()) {
     session: null, week: null, error: '', error_code: '', stale: false, data_at: '',
   };
   if (!rec) return null; // chưa cài cookie
+  if (rec.resetCredits) {
+    p.resets = { left: rec.resetCredits.available, usable: rec.resetCredits.usable, limited: !!rec.limitReached };
+  }
   if (rec.error) { p.error = rec.error.message || ''; p.error_code = rec.error.code || 'http'; }
   if (rec.session || rec.week) {
     p.has_data = true;
