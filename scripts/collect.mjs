@@ -80,9 +80,18 @@ async function claudeOne(raw) {
   const get = async (path) => {
     const r = await fetch('https://claude.ai' + path, { headers: h });
     if (r.headers.get('cf-mitigated')) throw Object.assign(new Error(`claude.ai chặn (HTTP ${r.status})`), { code: 'blocked' });
-    if (r.status === 401 || r.status === 403) throw Object.assign(new Error('Cookie Claude hết hạn hoặc đã đăng xuất'), { code: 'cookie' });
-    if (!r.ok) throw Object.assign(new Error(`claude.ai HTTP ${r.status}`), { code: 'http' });
-    return r.json();
+    const text = await r.text();
+    let j = null;
+    try { j = JSON.parse(text); } catch {}
+    if (r.status === 401 || r.status === 403) {
+      // Chỉ coi là cookie hỏng khi claude.ai nói rõ phiên/đăng nhập không hợp lệ; còn lại là bị từ chối vì lý do khác
+      const why = `${j?.error?.details?.error_code || ''} ${j?.error?.type || ''} ${j?.error?.message || ''}`.trim();
+      console.log(`claude.ai trả HTTP ${r.status}: ${why || '(không phải JSON)'}`);
+      if (/session|authoriz|authent|permission/i.test(why)) throw Object.assign(new Error('Cookie Claude hết hạn hoặc đã đăng xuất'), { code: 'cookie' });
+      throw Object.assign(new Error(`claude.ai từ chối (HTTP ${r.status})`), { code: 'blocked' });
+    }
+    if (!r.ok || !j) throw Object.assign(new Error(`claude.ai HTTP ${r.status}`), { code: 'http' });
+    return j;
   };
   try {
     const orgs = await get('/api/organizations');
