@@ -127,36 +127,63 @@ const tbar = (pct, n = 12) => {
   return '▰'.repeat(f) + '▱'.repeat(n - f);
 };
 
-function statusText(p) {
+// Tin nhắn Usage: mỗi dịch vụ một khối cùng kiểu — thanh % thẳng cột, chi tiết thụt dòng bên dưới
+const padLabel = (t, n) => t + ' '.repeat(Math.max(0, n - [...t].length));
+const meterRow = (label, pct, w) => `<code>${esc(padLabel(label, w))} ${tbar(pct, 10)} ${String(pct).padStart(3)}%</code>`;
+const sub = (parts) => `   └ ${parts.filter(Boolean).join(' · ')}`;
+
+function meterLines(b, label, w, { pace = false, idleNote = 'chưa bắt đầu' } = {}) {
+  const L = [meterRow(label, b.pct, w)];
+  if (b.idle) L.push(sub([`<i>${b.pct > 0 ? 'đã qua giờ reset' : idleNote}</i>`]));
+  else if (b.reset_at) L.push(sub([`reset ${b.reset_at}`, b.reset_in && `còn <b>${b.reset_in}</b>`, pace && b.pace_label && `<i>${b.pace_label}</i>`]));
+  return L;
+}
+
+function claudeBlock(p) {
+  const L = [`<b>✳️ Claude</b>${p.plan ? ` · ${esc(p.plan)}` : ''}`];
+  const w = Math.max(5, ...[p.session && 'Phiên', p.week && 'Tuần'].filter(Boolean).map((t) => [...t].length));
+  L.push(...meterLines(p.session, 'Phiên', w, { idleNote: 'chưa bắt đầu — tính từ tin nhắn đầu tiên' }));
+  if (p.week) {
+    L.push(...meterLines(p.week, 'Tuần', w, { pace: true }));
+    if (p.parts.length) L.push(sub([p.parts.map((x) => `${esc(x.name)} ${x.pct}%`).join(' · ')]));
+  }
+  if (p.reset) {
+    const r = p.reset;
+    L.push(`♻️ Full reset <b>${r.left}/${r.total}</b> lượt`);
+    L.push(sub([r.expires_short && `hạn ${r.expires_short}`, r.remaining && `còn <b>${r.remaining}</b>${r.urgent ? ' ⚠️' : ''}`]));
+  } else {
+    L.push('♻️ Full reset: <i>không có lượt</i>');
+  }
+  if (p.error) L.push(`⚠️ <i>Đang hiện số liệu cũ — ${esc(p.error)}</i>`);
+  return L;
+}
+
+function extBlock(r) {
+  const L = [`<b>${r.key === 'chatgpt' ? '🟢' : '🔷'} ${esc(r.name)}</b>${r.plan ? ` · ${esc(r.plan)}` : ''}`];
+  if (r.has_data) {
+    const rows = [r.session, r.week].filter(Boolean).map((b) => [b, b.label_short || b.label || 'Tuần']);
+    const w = Math.max(5, ...rows.map(([, t]) => [...t].length));
+    for (const [b, t] of rows) L.push(...meterLines(b, t, w, { pace: b === r.week }));
+    if (r.resets) {
+      L.push(`♻️ Lượt reset <b>${r.resets.big}</b>`);
+      L.push(sub([r.resets.left <= 0 ? 'đã hết lượt' : r.resets.usable > 0 ? '<b>dùng ngay được</b>' : 'dùng được khi chạm giới hạn']));
+    }
+  }
+  if (r.error) L.push(`⚠️ <i>${r.has_data ? 'Đang hiện số liệu cũ — ' : ''}${esc(r.error)}</i>`);
+  return L;
+}
+
+function statusText(p, rows = []) {
   if (!p.has_data) {
     return p.error_code === 'nokey'
       ? '🔑 <b>Chưa có cookie Claude.</b>\n\n' + COOKIE_HELP
       : `❌ <b>Chưa đọc được usage</b>\n<code>${esc(p.error)}</code>`;
   }
-  const L = [`<b>✳️ Claude usage</b>${p.plan ? ` · ${esc(p.plan)}` : ''}`, ''];
-  const s = p.session;
-  L.push(`<b>⏱ Phiên hiện tại</b>  <b>${s.pct}%</b>`);
-  L.push(`<code>${tbar(s.pct)}</code>`);
-  L.push(s.idle ? '   <i>Chưa bắt đầu — tính từ tin nhắn đầu tiên</i>' : `   Reset sau <b>${s.reset_in}</b> · ${s.reset_at}`);
-  if (p.week) {
-    const w = p.week;
-    L.push('', `<b>📅 Tuần này</b>  <b>${w.pct}%</b>`);
-    L.push(`<code>${tbar(w.pct)}</code>`);
-    if (w.reset_in) L.push(`   Reset sau <b>${w.reset_in}</b> · ${w.reset_at}`);
-    if (w.pace != null) L.push(`   Đã qua ${w.pace}% thời gian tuần → <i>${w.pace_label}</i>`);
-    if (p.parts.length) L.push('   ' + p.parts.map((x) => `${esc(x.name)} ${x.pct}%`).join(' · '));
-  }
-  if (p.reset) {
-    const r = p.reset;
-    L.push('', `<b>♻️ Full reset</b>  còn <b>${r.left}/${r.total}</b> lượt`);
-    L.push(`   Hết hạn ${r.expires} (giờ VN)`);
-    L.push(`   ⏳ Còn lại <b>${r.remaining}</b>${r.urgent ? ' ⚠️' : ''}`);
-  } else {
-    L.push('', '♻️ Full reset: <i>không có lượt nào</i>');
-  }
-  L.push('', `🕒 Số liệu lúc ${p.data_at}`);
-  if (p.error) L.push(`⚠️ <i>${esc(p.error)}</i> — đang hiện số liệu cũ`);
-  return L.join('\n');
+  const ext = rows.filter(Boolean);
+  const blocks = [claudeBlock(p), ...ext.map(extBlock)].map((b) => b.join('\n'));
+  const times = [['Claude', p.data_at], ...ext.filter((r) => r.has_data).map((r) => [r.name, r.data_at])];
+  blocks.push(times.length > 1 ? `🕒 ${times.map(([n, t]) => `${n} ${t}`).join(' · ')}` : `🕒 Số liệu lúc ${p.data_at}`);
+  return blocks.join('\n\n');
 }
 
 const COOKIE_HELP =
@@ -213,27 +240,11 @@ const VIEW_NAME = {
   markup_half_vertical: 'Nửa dọc', markup_quadrant: '1/4 màn hình',
 };
 
-function extText(rows) {
-  const L = [];
-  for (const r of rows) {
-    if (!r) continue;
-    L.push('', `<b>${r.key === 'chatgpt' ? '🟢' : '🔷'} ${esc(r.name)}</b>${r.plan ? ` · ${esc(r.plan)}` : ''}`);
-    if (r.has_data) {
-      if (r.session) L.push(`⏱ ${r.session.label || 'Phiên'}: <b>${r.session.pct}%</b> <code>${tbar(r.session.pct, 10)}</code>${r.session.reset_at ? ` · reset ${r.session.reset_at}` : ''}`);
-      if (r.week) L.push(`📅 ${r.week.label || 'Tuần'}: <b>${r.week.pct}%</b> <code>${tbar(r.week.pct, 10)}</code>${r.week.reset_at ? ` · reset ${r.week.reset_at}` : ''}`);
-      if (r.resets) L.push(`♻️ Lượt reset giới hạn: <b>${r.resets.big}</b>${r.resets.usable > 0 ? ' · <b>dùng ngay được</b>' : r.resets.left > 0 ? ' · dùng được khi chạm giới hạn' : ''}`);
-      L.push(`   <i>Số liệu lúc ${r.data_at}</i>`);
-    }
-    if (r.error) L.push(`⚠️ <i>${esc(r.error)}</i>`);
-  }
-  return L.join('\n');
-}
-
 async function doStatus(env, chatId, msgId, force = true) {
   const { data, error } = await getUsage(env, { force });
   const ext = await getExternal(env);
   const rows = EXT.map((k) => buildExt(k, ext[k]));
-  return editOrSend(env, chatId, msgId, statusText(buildPayload(data, error)) + extText(rows), MAIN_KB);
+  return editOrSend(env, chatId, msgId, statusText(buildPayload(data, error), rows), MAIN_KB);
 }
 
 async function doPreview(env, chatId, all) {
