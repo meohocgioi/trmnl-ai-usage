@@ -47,6 +47,13 @@ async function chatgpt(raw) {
   if (!ur.ok) return fail(ur.status === 403 ? 'blocked' : 'http', `chatgpt.com HTTP ${ur.status} (usage)`);
   const j = await ur.json();
   const rl = j.rate_limit || {};
+  // Ghi dạng dữ liệu (không có thông tin đăng nhập) để biết gói này có những chu kỳ nào
+  const shape = (w) => (w ? `${w.limit_window_seconds}s ${w.used_percent}%` : 'null');
+  console.log('chatgpt shape:', JSON.stringify({
+    plan: j.plan_type, primary: shape(rl.primary_window), secondary: shape(rl.secondary_window),
+    additional: (Array.isArray(j.additional_rate_limits) ? j.additional_rate_limits : []).map((a) => ({ name: a.limit_name || a.metered_feature || null, primary: shape(a.rate_limit?.primary_window), secondary: shape(a.rate_limit?.secondary_window) })),
+    resetCredits: j.rate_limit_reset_credits || null, keys: Object.keys(j).filter((k) => !/user_id|email|account_id/.test(k)),
+  }));
   const win = (w) => (w ? { pct: w.used_percent ?? 0, resetsAt: w.reset_at ? w.reset_at * 1000 : null, windowSec: w.limit_window_seconds ?? null } : null);
   return {
     ok: true,
