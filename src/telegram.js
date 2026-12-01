@@ -219,8 +219,8 @@ function extText(rows) {
     if (!r) continue;
     L.push('', `<b>${r.key === 'chatgpt' ? '🟢' : '🔷'} ${esc(r.name)}</b>${r.plan ? ` · ${esc(r.plan)}` : ''}`);
     if (r.has_data) {
-      if (r.session) L.push(`⏱ Phiên: <b>${r.session.pct}%</b> <code>${tbar(r.session.pct, 10)}</code>${r.session.reset_at ? ` · reset ${r.session.reset_at}` : ''}`);
-      if (r.week) L.push(`📅 Tuần: <b>${r.week.pct}%</b> <code>${tbar(r.week.pct, 10)}</code>${r.week.reset_at ? ` · reset ${r.week.reset_at}` : ''}`);
+      if (r.session) L.push(`⏱ ${r.session.label || 'Phiên'}: <b>${r.session.pct}%</b> <code>${tbar(r.session.pct, 10)}</code>${r.session.reset_at ? ` · reset ${r.session.reset_at}` : ''}`);
+      if (r.week) L.push(`📅 ${r.week.label || 'Tuần'}: <b>${r.week.pct}%</b> <code>${tbar(r.week.pct, 10)}</code>${r.week.reset_at ? ` · reset ${r.week.reset_at}` : ''}`);
       if (r.resets) L.push(`♻️ Lượt reset giới hạn: <b>${r.resets.big}</b>${r.resets.usable > 0 ? ' · <b>dùng ngay được</b>' : r.resets.left > 0 ? ' · dùng được khi chạm giới hạn' : ''}`);
       L.push(`   <i>Số liệu lúc ${r.data_at}</i>`);
     }

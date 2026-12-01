@@ -172,6 +172,7 @@
   .sz-hv .mu-name .n{font-size:17px;}.sz-hv .mu-name .p{align-self:center;font-size:11px;padding:1px 6px;border-width:1px;}.sz-hv .mu-name .w{align-self:center;font-size:10px;}
   .sz-hv .mu-m{padding:4px 9px;gap:4px;}
   .sz-hv .mu-m + .mu-m{border-left:1px solid #000;}
+  .sz-hv .mu-row.one .mu-m{grid-column:1 / 3;}
   .sz-hv .mu-lbl{font-size:11px;letter-spacing:.2px;}.sz-hv .mu-pct{font-size:26px;}
   .sz-hv .mu-bar{height:11px;border-radius:4px;}.sz-hv .mu-pace{top:-4px;bottom:-4px;width:2px;}
   .sz-hv .mu-rs{font-size:13px;}
@@ -299,7 +300,7 @@
 
   <div class="mu-rows">
     {% for r in rows %}
-    <div class="mu-row">
+    <div class="mu-row{% unless r.session and r.week %} one{% endunless %}">
       <div class="mu-name">
         <div class="n">{{ r.name }}</div>
         {% if r.plan != "" %}<div class="p">{{ r.plan }}</div>{% endif %}
@@ -308,10 +309,10 @@
       {% if r.has_data %}
         {% assign pairs = "session,week" | split: "," %}
         {% for k in pairs %}
-          {% if k == "session" %}{% assign m = r.session %}{% assign lbl = "Phiên 5 giờ" %}{% assign lbs = "Phiên" %}{% else %}{% assign m = r.week %}{% assign lbl = "Tuần" %}{% assign lbs = "Tuần" %}{% endif %}
+          {% if k == "session" %}{% assign m = r.session %}{% else %}{% assign m = r.week %}{% endif %}
           {% if m %}
           <div class="mu-m{% if m.full %} mu-full{% endif %}">
-            <div class="mu-top"><span class="mu-lbl"><span class="lt">{{ lbl }}</span><span class="ls">{{ lbs }}</span></span><span class="mu-pct">{{ m.pct }}<small>%</small></span></div>
+            <div class="mu-top"><span class="mu-lbl"><span class="lt">{{ m.label }}</span><span class="ls">{{ m.label_short }}</span></span><span class="mu-pct">{{ m.pct }}<small>%</small></span></div>
             <div class="mu-bar">
               {% if m.fill > 0 %}<div class="mu-fill{% if m.fill >= 99 %} f100{% endif %}" style="width:{{ m.fill }}%;"></div>{% endif %}
               {% if m.pace and m.idle != true %}<div class="mu-pace" style="left:{{ m.pace }}%;"></div>{% endif %}

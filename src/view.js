@@ -4,10 +4,21 @@ import { when, durLong, durShort, stamp, hhmm, ddmm, wdFull, clamp } from './uti
 const H5 = 5 * 3600000;
 const D7 = 7 * 86400000;
 
+// Tên chu kỳ theo độ dài thật của nó (5 giờ, ngày, tuần, tháng…)
+export function windowLabel(ms) {
+  const h = ms / 3600000, d = h / 24;
+  if (h <= 36 && Math.abs(h - 24) > 2) { const n = Math.round(h); return { label: `Phiên ${n} giờ`, label_short: 'Phiên' }; }
+  if (Math.abs(d - 1) < 0.1) return { label: 'Ngày', label_short: 'Ngày' };
+  if (Math.abs(d - 7) < 0.6) return { label: 'Tuần', label_short: 'Tuần' };
+  if (d >= 27 && d <= 32) return { label: 'Tháng', label_short: 'Tháng' };
+  return { label: `${Math.round(d)} ngày`, label_short: `${Math.round(d)} ngày` };
+}
+
 function bar(b, windowMs, now) {
   if (!b) return null;
   const pct = Math.round(b.pct ?? 0);
   const out = {
+    ...windowLabel(windowMs),
     pct,
     fill: clamp(pct),
     full: pct >= 100,
@@ -72,7 +83,9 @@ export function buildPayload(data, error, now = Date.now()) {
 
 // ---------- ChatGPT / Gemini (số liệu từ GitHub Actions) ----------
 const NAMES = { chatgpt: 'ChatGPT', gemini: 'Gemini' };
-const PLAN = (s) => (s ? String(s).replace(/_/g, ' ').toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase()) : '');
+// Tên gói hiển thị ("prolite" là mã ChatGPT trả về cho gói Pro 5x)
+const PLAN_NAMES = { prolite: 'Pro 5x' };
+const PLAN = (s) => (s ? PLAN_NAMES[String(s).toLowerCase()] || String(s).replace(/_/g, ' ').toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase()) : '');
 
 export function buildExt(key, rec, now = Date.now()) {
   const p = {
@@ -97,10 +110,15 @@ export function buildExt(key, rec, now = Date.now()) {
     p.data_at = stamp(rec.at);
     // Chu kỳ chưa bắt đầu (0% và mốc reset = bây giờ + nguyên chu kỳ, tính từ lúc GitHub lấy số liệu)
     const notStarted = (b, sec) => b && !b.pct && b.resetsAt && b.resetsAt - (rec.at || now) >= sec * 1000 - 120000;
-    p.session = bar(rec.session, (rec.session?.windowSec || 18000) * 1000, now) || null;
-    if (p.session && (!rec.session.resetsAt || rec.session.resetsAt <= now || notStarted(rec.session, rec.session.windowSec || 18000))) p.session.idle = true;
-    p.week = bar(rec.week, (rec.week?.windowSec || 604800) * 1000, now);
-    if (p.week && notStarted(rec.week, rec.week.windowSec || 604800)) p.week.idle = true;
+    // Tự nhận chu kỳ theo độ dài dịch vụ trả về (mỗi gói có chu kỳ khác nhau, vd. Pro 5x chỉ có chu kỳ tuần):
+    // chu kỳ ngắn (≤ 2 ngày) vào ô thứ nhất, chu kỳ dài vào ô thứ hai; thiếu chu kỳ nào thì ô đó không hiện.
+    const wins = [[rec.session, 18000], [rec.week, 604800]].filter(([w]) => w).map(([w, def]) => ({ ...w, windowSec: w.windowSec || def }));
+    const short = wins.filter((w) => w.windowSec <= 2 * 86400).sort((a, b) => a.windowSec - b.windowSec)[0] || null;
+    const long = wins.filter((w) => w.windowSec > 2 * 86400).sort((a, b) => a.windowSec - b.windowSec)[0] || null;
+    p.session = bar(short, (short?.windowSec || 18000) * 1000, now) || null;
+    if (p.session && (!short.resetsAt || short.resetsAt <= now || notStarted(short, short.windowSec))) p.session.idle = true;
+    p.week = bar(long, (long?.windowSec || 604800) * 1000, now);
+    if (p.week && notStarted(long, long.windowSec)) p.week.idle = true;
     // Bộ lấy số liệu chạy 15 phút/lần → coi là cũ khi quá 45 phút
     p.stale = now - (rec.at || 0) > 45 * 60000;
   }
