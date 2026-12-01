@@ -34,6 +34,21 @@ async function editOrSend(env, chatId, msgId, text, kb) {
   return sendMsg(env, chatId, text, kb);
 }
 
+// Rich message của Telegram (bảng, tiêu đề…). Telegram từ chối vì lý do gì thì gửi bản chữ thường thay thế.
+async function richOrText(env, chatId, msgId, html, text, kb) {
+  if (html) {
+    const rich_message = { html, skip_entity_detection: true };
+    if (msgId) {
+      const r = await tg(env, 'editMessageText', { chat_id: chatId, message_id: msgId, rich_message, ...kbMarkup(kb) });
+      if (r.ok || String(r.description || '').includes('not modified')) return r;
+    }
+    const r = await tg(env, 'sendRichMessage', { chat_id: chatId, rich_message, ...kbMarkup(kb) });
+    if (r.ok) return r;
+    console.log('rich message bị từ chối:', r.description);
+  }
+  return editOrSend(env, chatId, msgId, text, kb);
+}
+
 async function sendPhotoBytes(env, chatId, bytes, type, caption, kb) {
   const fd = new FormData();
   fd.append('chat_id', String(chatId));
@@ -123,7 +138,7 @@ export async function setupWebhook(env, origin, opts = {}) {
 
 // ---------- Nội dung ----------
 const tbar = (pct, n = 12) => {
-  const f = Math.round((Math.min(100, Math.max(0, pct)) / 100) * n);
+  const f = pct > 0 ? Math.max(1, Math.round((Math.min(100, pct) / 100) * n)) : 0; // đã dùng chút ít vẫn hiện 1 nấc
   return '▰'.repeat(f) + '▱'.repeat(n - f);
 };
 
@@ -186,6 +201,58 @@ function statusText(p, rows = []) {
   return blocks.join('\n\n');
 }
 
+// Tin nhắn Usage dạng rich message: mỗi dịch vụ một tiêu đề + một bảng (Hạn mức · Đã dùng · Reset)
+const td = (h, align) => `<td${align ? ` align="${align}"` : ''}>${h}</td>`;
+const tr3 = (a, b, c) => `<tr>${td(a)}${td(b, 'right')}${td(c)}</tr>`;
+const table = (rows) => `<table striped compact><tr><th>Hạn mức</th><th>Đã dùng</th><th>Reset</th></tr>${rows.join('')}</table>`;
+const meterCell = (pct) => `<code>${tbar(pct, 8)}</code> <b>${pct}%</b>`;
+function resetCell(b, { pace = false, idleNote = 'chưa bắt đầu' } = {}) {
+  if (b.idle) return `<i>${b.pct > 0 ? 'đã qua giờ reset' : idleNote}</i>`;
+  if (!b.reset_at) return '';
+  return [esc(b.reset_at), b.reset_in && `còn ${esc(b.reset_in)}`, pace && b.pace_label && `<i>${esc(b.pace_label)}</i>`].filter(Boolean).join(' · ');
+}
+const heading = (icon, name, plan) => `<h3>${icon} ${esc(name)}${plan ? ` · ${esc(plan)}` : ''}</h3>`;
+const warn = (t) => `<blockquote>⚠️ ${t}</blockquote>`;
+
+function claudeRich(p) {
+  const rows = [tr3('Phiên', meterCell(p.session.pct), resetCell(p.session, { idleNote: 'chưa bắt đầu — tính từ tin nhắn đầu tiên' }))];
+  if (p.week) {
+    rows.push(tr3('Tuần', meterCell(p.week.pct), resetCell(p.week, { pace: true })));
+    for (const x of p.parts) rows.push(tr3(`↳ ${esc(x.name)}`, `${x.pct}%`, ''));
+  }
+  if (p.reset) {
+    const r = p.reset;
+    rows.push(tr3('Full reset', `<b>${r.left}/${r.total}</b> lượt`,
+      [r.expires_short && `hạn ${esc(r.expires_short)}`, r.remaining && `còn ${esc(r.remaining)}${r.urgent ? ' ⚠️' : ''}`].filter(Boolean).join(' · ')));
+  } else {
+    rows.push(tr3('Full reset', '<b>0</b>', '<i>không có lượt</i>'));
+  }
+  return heading('✳️', 'Claude', p.plan) + table(rows) + (p.error ? warn(`Đang hiện số liệu cũ — ${esc(p.error)}`) : '');
+}
+
+function extRich(r) {
+  let h = heading(r.key === 'chatgpt' ? '🟢' : '🔷', r.name, r.plan);
+  if (r.has_data) {
+    const rows = [r.session, r.week].filter(Boolean).map((b) => tr3(esc(b.label_short || b.label || 'Tuần'), meterCell(b.pct), resetCell(b, { pace: b === r.week })));
+    if (r.resets) {
+      rows.push(tr3('Lượt reset', `<b>${esc(r.resets.big)}</b>`,
+        r.resets.left <= 0 ? 'đã hết lượt' : r.resets.usable > 0 ? '<b>dùng ngay được</b>' : 'dùng được khi chạm giới hạn'));
+    }
+    h += table(rows);
+  }
+  if (r.error) h += warn(`${r.has_data ? 'Đang hiện số liệu cũ — ' : ''}${esc(r.error)}`);
+  return h;
+}
+
+// Trả về null khi chưa có số liệu Claude (khi đó dùng tin nhắn chữ hướng dẫn như cũ)
+function statusRich(p, rows = []) {
+  if (!p.has_data) return null;
+  const ext = rows.filter(Boolean);
+  const times = [['Claude', p.data_at], ...ext.filter((r) => r.has_data).map((r) => [r.name, r.data_at])];
+  const foot = times.length > 1 ? `🕒 Số liệu lúc: ${times.map(([n, t]) => `${esc(n)} ${esc(t)}`).join(' · ')}` : `🕒 Số liệu lúc ${esc(p.data_at)}`;
+  return [claudeRich(p), ...ext.map(extRich)].join('<hr/>') + `<footer>${foot}</footer>`;
+}
+
 const COOKIE_HELP =
   `<b>Cách lấy cookie</b> (trên máy tính, Chrome đã đăng nhập claude.ai):\n` +
   `1. Mở <b>claude.ai</b> → bấm <b>F12</b> (Mac: <b>Cmd+Option+I</b>)\n` +
@@ -244,7 +311,8 @@ async function doStatus(env, chatId, msgId, force = true) {
   const { data, error } = await getUsage(env, { force });
   const ext = await getExternal(env);
   const rows = EXT.map((k) => buildExt(k, ext[k]));
-  return editOrSend(env, chatId, msgId, statusText(buildPayload(data, error), rows), MAIN_KB);
+  const p = buildPayload(data, error);
+  return richOrText(env, chatId, msgId, statusRich(p, rows), statusText(p, rows), MAIN_KB);
 }
 
 async function doPreview(env, chatId, all) {
@@ -512,4 +580,4 @@ async function processUpdate(env, upd, origin) {
   }
 }
 
-export { statusText, stamp };
+export { statusText, statusRich, stamp };
