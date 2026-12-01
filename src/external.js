@@ -57,15 +57,40 @@ export async function handleIngest(req, env) {
     }
     await env.KV.put('ext:' + k, JSON.stringify(rec));
     saved[k] = v.ok ? 'ok' : 'error';
+    if (k === 'chatgpt') await notifyChatgpt(env, v, body.at || Date.now()).catch((e) => console.log('notifyChatgpt', String(e)));
   }
   await env.KV.put('collect:lastIngest', JSON.stringify({ at: Date.now(), saved }));
   return new Response(JSON.stringify({ ok: true, saved }), { headers: { 'content-type': 'application/json' } });
 }
 
+// Báo Telegram: kết quả kiểm tra cookie ChatGPT vừa gửi qua bot, hoặc cookie ChatGPT hết hạn (1 lần)
+async function notifyChatgpt(env, v, at) {
+  if (!env.TELEGRAM_BOT_TOKEN) return;
+  const owner = await ownerId(env);
+  const pending = await env.KV.get('gpt:pending', 'json');
+  if (v.ok) await env.KV.delete('alert:gptcookie');
+  // Chỉ tính lần lấy số liệu bắt đầu SAU khi cookie mới được lưu
+  if (pending && at > pending.at) {
+    await env.KV.delete('gpt:pending');
+    if (v.ok) {
+      return sendMsg(env, pending.chatId, `✅ <b>Cookie ChatGPT hoạt động!</b>\nPhiên 5 giờ: <b>${Math.round(v.session?.pct ?? 0)}%</b> · Tuần: <b>${Math.round(v.week?.pct ?? 0)}%</b>\nTRMNL sẽ cập nhật ở lần làm mới tới.`);
+    }
+    await env.KV.put('alert:gptcookie', '1', { expirationTtl: 30 * 86400 });
+    return sendMsg(env, pending.chatId, `❌ <b>Cookie ChatGPT vừa gửi chưa dùng được</b>\n${v.error?.message || ''}\n\nHãy đăng nhập lại chatgpt.com, copy lại dòng <b>cookie:</b> rồi gõ /cookiegpt.`);
+  }
+  if (!v.ok && v.error?.code === 'cookie' && owner && !pending && !(await env.KV.get('alert:gptcookie'))) {
+    await env.KV.put('alert:gptcookie', '1', { expirationTtl: 30 * 86400 });
+    return sendMsg(env, owner, '🔑 <b>Cookie ChatGPT đã hết hạn</b> (hoặc bạn đã đăng xuất).\nTRMNL đang hiện số liệu cũ của ChatGPT.\n\nGõ /cookiegpt để cập nhật cookie mới ngay trong bot.');
+  }
+}
+
 // GitHub hỏi cookie Claude mà bạn gửi qua bot (/cookie) — chỉ trả khi đúng khoá
 export async function handleCollectConfig(req, env) {
   if (req.headers.get('x-ingest-key') !== (await ingestKey(env))) return new Response('forbidden', { status: 403 });
-  return new Response(JSON.stringify({ claudeKey: (await env.KV.get('claude:key')) || null }), {
+  return new Response(JSON.stringify({
+    claudeKey: (await env.KV.get('claude:key')) || null,
+    chatgptCookie: (await env.KV.get('chatgpt:cookie')) || null,
+  }), {
     headers: { 'content-type': 'application/json', 'cache-control': 'no-store' },
   });
 }

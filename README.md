@@ -41,7 +41,7 @@ Markup: dán `trmnl/shared.liquid` vào ô **Shared** (chứa toàn bộ giao di
 Sửa giao diện: sửa các file `trmnl/_*.liquid` rồi chạy `node scripts/gen-views.mjs` (tạo lại `shared.liquid` + 4 file cỡ màn hình).
 
 ## Lệnh Telegram
-`/status` `/cookie` `/preview` `/preview all` `/setting` `/trmnl` `/update` `/version` `/help`
+`/status` `/cookie` `/cookiegpt` `/preview` `/preview all` `/setting` `/trmnl` `/update` `/version` `/help`
 
 - `/setting`: tích chọn hiện **Claude** / **ChatGPT** trên TRMNL (chỉ Claude → màn hình chi tiết; có ChatGPT → màn hình gộp) + bật/tắt cảnh báo.
 - Số liệu và code **tự cập nhật 15 phút/lần** (Worker so commit mới nhất trên GitHub với bản đang chạy, khác thì tự deploy). `/update` ép làm ngay cả hai.
@@ -52,6 +52,8 @@ Lấy bằng **GitHub Actions** (workflow *Lấy usage ChatGPT + Gemini*, file `
 | Secret | Giá trị |
 |---|---|
 | `CHATGPT_COOKIE` | dòng `cookie:` của 1 request tới chatgpt.com (DevTools → Network) |
+
+Cookie ChatGPT cũng cập nhật được ngay trong bot bằng **`/cookiegpt`** (dán cookie, Telegram tự tách nhiều tin nhắn, bấm *Đã dán xong*). Cookie gửi qua bot được ưu tiên hơn secret; GitHub kiểm tra rồi bot báo kết quả. Khi cookie ChatGPT hết hạn bot tự nhắn.
 | `GEMINI_COOKIE` | dòng `cookie:` của 1 request tới gemini.google.com |
 
 Bỏ trống secret nào thì dịch vụ đó không hiện (hiện tại **không dùng Gemini** — bỏ trống `GEMINI_COOKIE`).

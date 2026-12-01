@@ -62,6 +62,7 @@ export async function getSettings(env) {
 const COMMANDS = [
   { command: 'status', description: '📊 Usage Claude hiện tại' },
   { command: 'cookie', description: '🔑 Gửi cookie Claude: /cookie sk-ant-...' },
+  { command: 'cookiegpt', description: '🔑 Gửi cookie ChatGPT' },
   { command: 'preview', description: '🖼 Xem trước màn hình TRMNL' },
 
   { command: 'setting', description: '⚙️ Chọn dịch vụ hiện trên TRMNL + cảnh báo' },
@@ -198,6 +199,7 @@ const HELP =
   `<b>❓ Hướng dẫn</b>\n\n` +
   `/status – usage Claude hiện tại\n` +
   `/cookie sk-ant-... – lưu cookie Claude (bot tự xoá tin nhắn)\n` +
+  `/cookiegpt – cập nhật cookie ChatGPT (dán cookie, bot tự xoá tin nhắn)\n` +
   `/preview – xem trước màn hình TRMNL (đúng như lần refresh tới)\n` +
 
   `/preview all – xem cả 4 cỡ (full, nửa ngang, nửa dọc, 1/4)\n` +
@@ -285,6 +287,78 @@ async function saveCookie(env, chatId, msgId, text) {
   }
 }
 
+// ---------- Cookie ChatGPT ----------
+// Cookie ChatGPT rất dài (Telegram tự tách thành nhiều tin nhắn) → gom từng đoạn vào KV, bấm "Đã dán xong" để ghép.
+// Máy chủ bot không gọi được chatgpt.com, nên GitHub kiểm tra cookie rồi bot báo kết quả.
+const COOKIE_KB = [[{ text: '✳️ Claude', callback_data: 'ckh:claude' }, { text: '🟢 ChatGPT', callback_data: 'ckh:gpt' }]];
+const GPT_DONE_KB = [[{ text: '✅ Đã dán xong', callback_data: 'gptdone' }, { text: '🚫 Huỷ', callback_data: 'gptcancel' }]];
+const GPT_COOKIE_HELP =
+  `<b>🟢 Cập nhật cookie ChatGPT</b>\n\n` +
+  `Trên máy tính, Chrome đã đăng nhập chatgpt.com:\n` +
+  `1. Mở <b>chatgpt.com</b> → bấm <b>F12</b> → tab <b>Network</b> → bấm <b>F5</b>\n` +
+  `2. Gõ <code>backend-api</code> vào ô lọc → bấm một dòng bất kỳ\n` +
+  `3. Tab <b>Headers</b> → <b>Request Headers</b> → dòng <b>cookie:</b> → chuột phải → <b>Copy value</b>\n` +
+  `4. <b>Dán vào đây và gửi.</b> Cookie rất dài nên Telegram sẽ tự tách thành vài tin nhắn — cứ gửi hết\n` +
+  `5. Bấm <b>✅ Đã dán xong</b>\n\n` +
+  `🔒 Bot xoá từng tin nhắn chứa cookie ngay khi nhận. Bạn có 15 phút để dán.`;
+
+async function gptPartKeys(env) {
+  const l = await env.KV.list({ prefix: 'gpt:part:' });
+  return (l.keys || []).map((k) => k.name).sort();
+}
+async function clearGptParts(env) {
+  for (const k of await gptPartKeys(env)) await env.KV.delete(k);
+  await env.KV.delete('gpt:mode');
+}
+async function startGptCookie(env, chatId) {
+  await clearGptParts(env);
+  await env.KV.put('gpt:mode', String(chatId), { expirationTtl: 900 });
+  return sendMsg(env, chatId, GPT_COOKIE_HELP, [[{ text: '🚫 Huỷ', callback_data: 'gptcancel' }]]);
+}
+async function saveGptPart(env, chatId, msgId, raw) {
+  if (msgId) await tg(env, 'deleteMessage', { chat_id: chatId, message_id: msgId });
+  await env.KV.put('gpt:part:' + String(msgId || Date.now()).padStart(14, '0'), String(raw || ''), { expirationTtl: 900 });
+  await env.KV.put('gpt:mode', String(chatId), { expirationTtl: 900 });
+  return sendMsg(env, chatId, `📥 Đã nhận 1 đoạn (${String(raw || '').length} ký tự) và xoá tin nhắn.\nGửi hết các đoạn rồi bấm <b>✅ Đã dán xong</b>.`, GPT_DONE_KB);
+}
+async function saveGptFile(env, chatId, msg) {
+  const d = msg.document;
+  if (!d || d.file_size > 200000) return sendMsg(env, chatId, '⚠️ File quá lớn hoặc không đọc được. Hãy dán cookie dạng chữ.');
+  const f = await tg(env, 'getFile', { file_id: d.file_id });
+  const path = f?.result?.file_path;
+  if (!path) return sendMsg(env, chatId, '⚠️ Không tải được file. Hãy dán cookie dạng chữ.');
+  const txt = await (await fetch(`https://api.telegram.org/file/bot${env.TELEGRAM_BOT_TOKEN}/${path}`)).text();
+  return saveGptPart(env, chatId, msg.message_id, txt.trim());
+}
+// Ghép các đoạn thành chuỗi cookie; trả null nếu không có session-token
+export function normalizeGptCookie(joined) {
+  let c = String(joined || '').replace(/[\r\n]+/g, '').trim().replace(/^cookie:\s*/i, '');
+  if (!c) return null;
+  if (!/=/.test(c.slice(0, 80)) && !/[;\s]/.test(c) && c.length > 500) c = '__Secure-next-auth.session-token=' + c; // chỉ dán riêng giá trị token
+  if (!/__Secure-next-auth\.session-token(\.\d+)?=[^;\s]{100,}/.test(c)) return null;
+  return c;
+}
+async function finishGptCookie(env, chatId, msgId) {
+  const keys = await gptPartKeys(env);
+  if (!keys.length) return editOrSend(env, chatId, msgId, '⚠️ Chưa nhận được đoạn cookie nào. Gõ /cookiegpt rồi dán cookie.', MAIN_KB);
+  let joined = '';
+  for (const k of keys) joined += (await env.KV.get(k)) || '';
+  const cookie = normalizeGptCookie(joined);
+  if (!cookie) {
+    await clearGptParts(env);
+    return editOrSend(env, chatId, msgId,
+      `❌ Trong ${keys.length} đoạn đã nhận (${joined.length} ký tự) không có <code>__Secure-next-auth.session-token</code> — chưa lưu gì.\nHãy copy lại đúng dòng <b>cookie:</b> rồi thử lại bằng /cookiegpt.`, MAIN_KB);
+  }
+  await env.KV.put('chatgpt:cookie', cookie);
+  await clearGptParts(env);
+  await env.KV.delete('alert:gptcookie');
+  await env.KV.put('gpt:pending', JSON.stringify({ chatId, at: Date.now() }), { expirationTtl: 1800 });
+  const d = await maybeDispatch(env, true).catch((e) => ({ error: String(e) }));
+  return editOrSend(env, chatId, msgId,
+    `💾 <b>Đã lưu cookie ChatGPT</b> (${keys.length} đoạn, ${cookie.length} ký tự).\n` +
+    (d.status === 204 ? '⏳ GitHub đang kiểm tra với chatgpt.com — bot sẽ báo kết quả trong 1–2 phút.' : `⚠️ Chưa kích hoạt được GitHub (${esc(JSON.stringify(d))}) — lần lấy số liệu tự động tới (≤ 15 phút) sẽ kiểm tra.`), MAIN_KB);
+}
+
 // ---------- Xử lý update ----------
 export async function handleTelegram(req, env) {
   if (!env.TELEGRAM_BOT_TOKEN) return new Response('no token', { status: 503 });
@@ -327,7 +401,11 @@ async function processUpdate(env, upd, origin) {
     const mid = msg.message_id;
     if (data === 'status') return doStatus(env, chatId, mid);
     if (data === 'preview') return doPreview(env, chatId, false);
-    if (data === 'cookiehelp') return sendMsg(env, chatId, COOKIE_HELP);
+    if (data === 'cookiehelp') return sendMsg(env, chatId, '🔑 <b>Cập nhật cookie cho dịch vụ nào?</b>', COOKIE_KB);
+    if (data === 'ckh:claude') return sendMsg(env, chatId, COOKIE_HELP);
+    if (data === 'ckh:gpt') return startGptCookie(env, chatId);
+    if (data === 'gptdone') return finishGptCookie(env, chatId, mid);
+    if (data === 'gptcancel') { await clearGptParts(env); return editOrSend(env, chatId, mid, '🚫 Đã huỷ, không lưu gì.', MAIN_KB); }
     if (data === 'settings') { const v = settingsView(await getSettings(env)); return editOrSend(env, chatId, mid, v.text, v.kb); }
     if (data.startsWith('tog:')) {
       const s = await getSettings(env);
@@ -345,7 +423,14 @@ async function processUpdate(env, upd, origin) {
   }
 
   const text = (msg.text || '').trim();
-  // Dán thẳng cookie (không kèm lệnh) cũng nhận
+  const isCmd = /^\/[a-z_]+(@\w+)?(\s|$)/i.test(text);
+  // Đang chờ cookie ChatGPT (hoặc tin nhắn trông giống cookie ChatGPT) → gom từng đoạn
+  if (!isCmd && !/sk-ant-[\w-]{20,}/.test(text)) {
+    const gptMode = await env.KV.get('gpt:mode');
+    if (msg.document && gptMode) return saveGptFile(env, chatId, msg);
+    if (text && (gptMode || /session-token/.test(text) || text.length > 1500)) return saveGptPart(env, chatId, msg.message_id, msg.text);
+  }
+  // Dán thẳng cookie Claude (không kèm lệnh) cũng nhận
   if (!text.startsWith('/') && /sk-ant-[\w-]{20,}/.test(text)) return saveCookie(env, chatId, msg.message_id, text);
 
   const [cmdRaw, ...rest] = text.split(/\s+/);
@@ -363,8 +448,13 @@ async function processUpdate(env, upd, origin) {
       return sendMsg(env, chatId, HELP, MAIN_KB);
     case '/status':
       return doStatus(env, chatId, null);
+    case '/cookiegpt':
+      if (!arg) return startGptCookie(env, chatId);
+      await env.KV.put('gpt:mode', String(chatId), { expirationTtl: 900 });
+      return saveGptPart(env, chatId, msg.message_id, msg.text.replace(/^\/cookiegpt(@\w+)?\s+/i, ''));
     case '/cookie':
-      if (!arg) return sendMsg(env, chatId, COOKIE_HELP);
+      if (!arg) return sendMsg(env, chatId, '🔑 <b>Cập nhật cookie cho dịch vụ nào?</b>', COOKIE_KB);
+      if (/session-token/.test(arg)) return saveGptPart(env, chatId, msg.message_id, msg.text.replace(/^\/cookie(@\w+)?\s+/i, ''));
       return saveCookie(env, chatId, msg.message_id, arg);
     case '/setting':
     case '/settings': {

@@ -176,17 +176,27 @@ async function main() {
 
   const key = createHash('sha256').update('ingest:' + (process.env.TELEGRAM_BOT_TOKEN || '')).digest('hex');
   // Cookie Claude gửi qua bot (lưu trên Worker) — không in ra log
-  let botKey = null;
+  let botKey = null, botGpt = null;
   try {
     const c = await fetch(WORKER + '/collect-config', { headers: { 'x-ingest-key': key } });
-    if (c.ok) botKey = (await c.json()).claudeKey || null;
+    if (c.ok) { const cfg = await c.json(); botKey = cfg.claudeKey || null; botGpt = cfg.chatgptCookie || null; }
   } catch {}
+  // ChatGPT: thử cookie gửi qua bot trước, rồi tới GitHub Secret
+  const gptCookies = [...new Set([botGpt, process.env.CHATGPT_COOKIE].filter((x) => x && x.trim()))];
+  const chatgptAny = async () => {
+    let last = null;
+    for (const raw of gptCookies) {
+      try { last = await chatgpt(raw); } catch (e) { last = fail('http', String(e.message || e).slice(0, 200)); }
+      if (last.ok || last.error.code !== 'cookie') return last;
+    }
+    return last;
+  };
   const claudeKeys = [...new Set([botKey, process.env.CLAUDE_SESSION_KEY].filter((x) => x && x.trim()))];
 
   const out = {
     at: Date.now(),
     claude: claudeKeys.length ? await claude(claudeKeys).catch((e) => fail('http', String(e.message || e).slice(0, 200))) : null,
-    chatgpt: await run('chatgpt', chatgpt, process.env.CHATGPT_COOKIE),
+    chatgpt: await chatgptAny(),
     gemini: await run('gemini', gemini, process.env.GEMINI_COOKIE),
   };
 
