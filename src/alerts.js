@@ -11,6 +11,15 @@ async function once(env, key, ttlSec, fn) {
   await fn();
 }
 
+// Gửi 1 lần cho mỗi mốc reset. Mốc claude.ai trả về lệch vài giây/phút giữa các lần lấy
+// số liệu, nên coi hai mốc cách nhau dưới tolMs là cùng một chu kỳ (tránh báo lặp).
+async function oncePer(env, key, ts, tolMs, ttlSec, fn) {
+  const prev = Number(await env.KV.get(key)) || 0;
+  if (prev && Math.abs(prev - ts) < tolMs) return;
+  await env.KV.put(key, String(ts), { expirationTtl: ttlSec });
+  await fn();
+}
+
 export async function runAlerts(env) {
   const { data, error } = await getUsage(env, { force: true });
   const owner = await ownerId(env);
@@ -46,7 +55,7 @@ export async function runAlerts(env) {
     const w = Math.round(data.week.pct);
     for (const lv of [100, 90]) {
       if (w >= lv) {
-        await once(env, `alert:wk:${data.week.resetsAt}:${lv}`, 8 * 86400, () =>
+        await oncePer(env, `alert:wk:${lv}`, data.week.resetsAt, 2 * 86400000, 8 * 86400, () =>
           send(`📅 <b>Usage tuần đã ${w}%</b>\nReset sau <b>${esc(p.week.reset_in)}</b> (${esc(p.week.reset_at)})` +
             (p.reset?.usable ? `\n♻️ Bạn còn ${p.reset.left} lượt Full reset (hết hạn ${esc(p.reset.expires_short)}).` : '')));
         break;
@@ -56,7 +65,7 @@ export async function runAlerts(env) {
 
   // Phiên 5 giờ chạm giới hạn
   if (s.alertSession && data.session?.resetsAt && Math.round(data.session.pct) >= 100) {
-    await once(env, `alert:ss:${data.session.resetsAt}`, 6 * 3600, () =>
+    await oncePer(env, 'alert:ss', data.session.resetsAt, 2 * 3600000, 6 * 3600, () =>
       send(`⏱ <b>Phiên hiện tại đã hết (100%)</b>\nMở lại sau <b>${esc(p.session.reset_in)}</b> · lúc ${esc(p.session.reset_at)}`));
   }
 }
