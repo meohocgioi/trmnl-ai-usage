@@ -3,7 +3,8 @@ import { getUsage, fetchUsage, parseCookie, getKey } from './claude.js';
 import { buildPayload, buildExt } from './view.js';
 import { getExternal, maybeDispatch, EXT } from './external.js';
 import { checkUpdate } from './updater.js';
-import { trmnlPreview } from './trmnl.js';
+import { screenPayload } from './screen.js';
+import { localPreview } from './preview.js';
 import { esc, stamp } from './util.js';
 
 const REPO = (env) => env.GH_REPO || 'meohocgioi/trmnl-ai-usage';
@@ -316,14 +317,12 @@ async function doStatus(env, chatId, msgId, force = true) {
 }
 
 async function doPreview(env, chatId, all) {
-  if (!env.TRMNL_MCP_KEY) {
-    return sendMsg(env, chatId, '⚠️ Chưa có secret <code>TRMNL_MCP_KEY</code> (MCP API key của plugin trên TRMNL).\nThêm vào GitHub Secrets rồi bấm /update.');
-  }
-  const wait = await sendMsg(env, chatId, '⏳ Đang nhờ TRMNL render màn hình với dữ liệu hiện tại… (~15–30 giây)');
+  const wait = await sendMsg(env, chatId, '⏳ Đang vẽ màn hình TRMNL với số liệu hiện tại… (~5–15 giây)');
   const views = all ? ['markup_full', 'markup_half_horizontal', 'markup_half_vertical', 'markup_quadrant'] : ['markup_full'];
   try {
-    await getUsage(env, { force: true });
-    const imgs = await trmnlPreview(env, views);
+    // Vẽ bằng đúng giao diện + dữ liệu mà TRMNL nhận, ngay trên Cloudflare (không cần khoá TRMNL)
+    const { data, error } = await getUsage(env, { force: true });
+    const imgs = await localPreview(env, await screenPayload(env, data, error), views);
     for (let i = 0; i < imgs.length; i++) {
       const im = imgs[i];
       const cap = i === 0

@@ -1,6 +1,7 @@
 name = "trmnl-ai-usage"
 main = "src/index.js"
 compatibility_date = "2025-09-01"
+compatibility_flags = ["nodejs_compat"]
 workers_dev = true
 
 # Mỗi 5 phút: làm mới số liệu + kiểm tra cảnh báo (cookie hết hạn, Full reset sắp hết hạn)
@@ -12,6 +13,16 @@ crons = ["*/5 * * * *"]
 [[kv_namespaces]]
 binding = "KV"
 id = "__KV_ID__"
+
+# Trình duyệt của Cloudflare để vẽ ảnh /preview
+[browser]
+binding = "BROWSER"
+
+# Giao diện TRMNL nhúng vào Worker dạng chữ (dùng cho /preview)
+[[rules]]
+type = "Text"
+globs = ["**/*.liquid"]
+fallthrough = true
 
 [observability]
 enabled = true

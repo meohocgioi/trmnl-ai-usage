@@ -26,7 +26,6 @@ Repo → *Settings → Secrets and variables → Actions → New repository secr
 | `TELEGRAM_BOT_TOKEN` | token bot mới từ @BotFather | ✅ |
 | `TELEGRAM_OWNER_ID` | Telegram user ID của bạn | không (bỏ trống thì người đầu tiên bấm /start là chủ) |
 | `GH_TOKEN` | GitHub fine-grained token, quyền **Actions: Read and write** cho repo này | cho /update |
-| `TRMNL_MCP_KEY` | MCP API key của plugin trên TRMNL | cho /preview |
 
 Sau đó vào tab **Actions → Deploy Worker → Run workflow**.
 
@@ -43,6 +42,7 @@ Sửa giao diện: sửa các file `trmnl/_*.liquid` rồi chạy `node scripts/
 ## Lệnh Telegram
 `/status` `/cookie` `/cookiegpt` `/preview` `/preview all` `/setting` `/trmnl` `/update` `/version` `/help`
 
+- `/preview`: bot tự vẽ màn hình bằng trình duyệt của Cloudflare, không cần khoá nào của TRMNL.
 - `/setting`: tích chọn hiện **Claude** / **ChatGPT** trên TRMNL (chỉ Claude → màn hình chi tiết; có ChatGPT → màn hình gộp) + bật/tắt cảnh báo.
 - Số liệu và code **tự cập nhật 15 phút/lần** (Worker so commit mới nhất trên GitHub với bản đang chạy, khác thì tự deploy). `/update` ép làm ngay cả hai.
 
